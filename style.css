@@ -1,0 +1,102 @@
+window.softiva, .softiva .surface { background: #f4f5f9; color: #202338; }
+.softiva { font-family: "Ubuntu Sans", "Cantarell", sans-serif; font-size: 14px; }
+.softiva .header { background: #ffffff; padding: 8px 14px; border-bottom: 1px solid #e3e5ee; }
+.softiva .brand { font-size: 17px; font-weight: 800; letter-spacing: -0.7px; color: #171934; }
+.softiva .heading { font-size: 18px; font-weight: 750; letter-spacing: -0.35px; }
+.softiva .muted { color: #686d85; font-size: 13px; }
+.softiva .tiny { color: #706f85; font-size: 12px; }
+.softiva .field { font-weight: 600; font-size: 14px; }
+.softiva .eyebrow { color: #767b93; font-size: 11px; font-weight: 800; letter-spacing: 1.1px; }
+.softiva .body { padding: 20px; }
+.softiva .card { background: #ffffff; border: 1px solid #e1e3ec; border-radius: 18px; box-shadow: 0 2px 3px rgba(25,26,45,0.025); }
+.softiva .inset { padding: 16px 18px; }
+.softiva .settings { padding: 20px 24px; }
+.softiva separator { background: #e9eaf1; min-height: 1px; min-width: 1px; }
+.softiva .body button, .softiva .settings button, .softiva dropdown > button, .softiva entry, .softiva passwordentry {
+  background: white; color: #252842; border: 1px solid #dfe1ec; border-radius: 10px;
+  box-shadow: none; text-shadow: none; padding: 7px 12px; min-height: 22px; font-weight: 500;
+}
+.softiva entry, .softiva passwordentry { font-weight: 400; caret-color: #6354da; }
+.softiva .body button:hover, .softiva .settings button:hover, .softiva dropdown > button:hover { background: #f0effb; }
+.softiva button:checked { background: #ebe9ff; color: #5447c4; }
+.softiva button.plain, .softiva button.small { border-color: transparent; background: transparent; color: #565d78; }
+.softiva button.small { padding: 4px 6px; }
+.softiva button.plain:hover, .softiva button.small:hover { background: #f3f2fd; color: #5245c2; }
+.softiva button.soft { background: #efedff; border-color: transparent; color: #5544c9; }
+.softiva button.soft:hover { background: #e6e2ff; }
+.softiva .title-entry { background: transparent; border: 1px solid transparent; font-size: 15px; font-weight: 600; padding: 5px 9px; }
+.softiva .title-entry:hover, .softiva .title-entry:focus-within { background: #f7f7fb; border-color: #e5e6ee; }
+.softiva switch { border-radius: 50px; background: #c4c8d7; color: transparent; min-width: 39px; min-height: 22px; border: none; padding: 2px; }
+.softiva switch:checked { background: #6254dc; }
+.softiva switch > image { color: transparent; }
+.softiva switch > slider { border: none; border-radius: 50px; min-height: 18px; min-width: 18px; background: #ffffff; }
+.softiva .pill { background: #e4f7ee; border-radius: 20px; color: #197054; padding: 5px 10px; font-size: 12px; font-weight: 650; }
+.softiva .remote { background: #fff0d6; color: #8c4e14; }
+.softiva .accent { color: #6254dc; }
+.softiva .warning { color: #a64432; font-size: 13px; }
+.softiva .notice { background: #fff2ea; padding: 6px 14px; border-radius: 10px; }
+.softiva .console { background: #20213e; padding: 17px 20px; color: #ffffff; border-radius: 17px; }
+.softiva .clock { font-size: 24px; font-weight: 600; font-feature-settings: "tnum"; }
+.softiva .status { font-size: 13px; color: #cdcee2; }
+.softiva .live { color: #ff999f; }
+.softiva button.primary, .softiva button.start, .softiva button.stop, .softiva button.pause {
+  color: #fff; font-weight: 700; background: #6254dc; border-color: transparent; padding: 8px 18px;
+}
+.softiva button.start, .softiva button.stop, .softiva button.pause { padding: 12px 18px; font-size: 15px; border-radius: 12px; }
+.softiva button.start { background: #7562ee; }
+.softiva button.start:hover, .softiva button.primary:hover { background: #5949cd; }
+.softiva button.stop { background: #ce4057; }
+.softiva button.stop:hover { background: #af354d; }
+.softiva button.pause { background: #393a59; }
+.softiva button.pause:hover { background: #484968; }
+.softiva .empty { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; color: #242641; }
+.softiva .feed { padding: 18px 24px 22px; }
+.softiva .stamp { font-size: 12px; color: #747891; font-feature-settings: "tnum"; font-weight: 600; }
+.softiva .original { font-size: 17px; color: #242641; }
+.softiva .translated { font-size: 17px; font-weight: 550; color: #584aba; }
+.softiva .floating { font-size: 22px; }
+.softiva .foot { padding: 12px 19px; }
+.softiva .panelhead { padding: 12px 18px; }
+.softiva dropdown popover contents, .softiva dropdown listview { background: white; color: #242641; }
+.softiva dropdown row:selected { background: #e8e6ff; color: #4135a0; }
+.softiva dropdown row:hover { background: #f3f2fd; }
+.softiva dropdown button label { font-size: 13px; }
+.softiva dropdown button arrow { color: #747891; }
+.softiva .card, .softiva .settings, .softiva .header, .softiva .title-entry { color: #242641; }
+.softiva entry placeholder, .softiva passwordentry placeholder { color: #778097; }
+.softiva button label { color: inherit; }
+.softiva .console button label { color: white; }
+.softiva .inset { min-width: 248px; }
+.softiva windowhandle, .softiva headerbar { background: #fff; color: #242641; }
+.softiva .card > box, .softiva .card > stack { background: transparent; }
+.softiva dropdown button { opacity: 1; }
+.softiva dropdown:disabled, .softiva button:disabled { opacity: 0.59; }
+.softiva .card scrolledwindow, .softiva .card viewport, .softiva .settings viewport { background: transparent; }
+.softiva dropdown button label, .softiva dropdown row label, .softiva dropdown button cellview, .softiva dropdown listitem label { color: #242641; opacity: 1; }
+.softiva .card:disabled, .softiva .card box:disabled, .softiva .card label:disabled, .softiva .card dropdown:disabled { opacity: 1; }
+.softiva .card dropdown:disabled button { opacity: 0.82; background: #f5f6fa; }
+.softiva .card dropdown:disabled label { color: #565d78; }
+.softiva dropdown popover searchentry { background: white; color: #242641; }
+.softiva .header windowcontrols { padding: 0; }
+.softiva .inset .small { padding: 0 5px; min-height: 20px; }
+.softiva .header button.plain { box-shadow: none; border-radius: 9px; padding: 7px 10px; }
+.softiva .header button.plain:hover { background: #efedff; }
+.softiva passwordentry text, .softiva entry text { color: #252842; }
+.softiva .card dropdown popover row { padding: 6px 8px; }
+.softiva .account-card {
+  padding: 14px; background: #fff; border: 1px solid #dfe1ed; border-radius: 14px;
+}
+.softiva .avatar {
+  min-width: 38px; min-height: 38px; font-size: 17px; font-weight: 750;
+  border-radius: 25px; background: #eeedff; color: #5241bd;
+}
+.softiva .avatar.connected { background: #def7ea; color: #136846; }
+.softiva .account-card button.small { padding: 4px 7px; }
+.softiva .body button.account-link {
+  background: #f1f0ff; color: #5544be; padding: 4px 9px;
+  border: 1px solid transparent; border-radius: 9px;
+}
+.softiva .body button.account-link.connected { background: #e6f7f0; color: #146447; }
+.softiva .body button.account-link:hover { border-color: #c5c1ea; }
+.softiva .body button.account-link:disabled { opacity: 0.85; }
+.softiva .account-summary { font-size: 12px; font-weight: 600; }

@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+DIR=$(dirname "$(readlink -f "$0")")
+exec /usr/bin/python3 -B "$DIR/app.py" "$@"
