@@ -161,7 +161,15 @@ def whisper(profile, audio, language, translate=False):
     model = profile.model or ENGINE / "ggml-base-q5_1.bin"
     with tempfile.TemporaryDirectory(prefix="softiva-") as tmp:
         base = Path(tmp) / "speech"
-        args = [cli, "-m", model, "-l", language, "-t", "3", "-ac", "512", "-bo", "1", "-bs", "1",
+        # Whisper encodes 50 steps per second. Keep a little padding and
+        # avoid encoding ten seconds of mostly silence for each short clip.
+        try:
+            with wave.open(io.BytesIO(audio), "rb") as clip:
+                steps = (clip.getnframes() * 50 + clip.getframerate() - 1) // clip.getframerate()
+        except (wave.Error, EOFError) as exc:
+            raise Problem("Whisper requires a valid WAV clip.") from exc
+        context = min(512, max(192, ((steps + 31) // 32 + 1) * 32))
+        args = [cli, "-m", model, "-l", language, "-t", "3", "-ac", str(context), "-bo", "1", "-bs", "1",
                 "-nf", "-np", "-oj", "-of", base, "-f", "-"]
         if translate:
             args.append("-tr")
@@ -178,6 +186,7 @@ class Provider:
     def __init__(self, profile, token="", listing=False):
         profile.validate(listing)
         self.profile = profile
+        self.translates_audio = profile.name == "Whisper"
         self.headers = {}
         if profile.auth != "None":
             key = token.strip() or os.environ.get(profile.env, "").strip()

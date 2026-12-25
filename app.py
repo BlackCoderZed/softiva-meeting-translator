@@ -3,6 +3,7 @@
 import collections
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import gi
@@ -53,6 +54,14 @@ class Waveform(Gtk.Widget):
             snapshot.append_color(self.on if level>.01 else self.off, rect)
 
 
+@dataclass
+class CaptionRow:
+    at: str
+    original: str
+    widget: Gtk.Box
+    translation: str = ""
+
+
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="softiva-meeting-translator", default_width=1010, default_height=730)
@@ -61,6 +70,7 @@ class Window(Gtk.ApplicationWindow):
         self.state, self.session, self.float = "ready", None, None
         self.last_path = None
         self.lines = []
+        self.latest_translation = 0
         self.levels = collections.deque([0.0]*160, maxlen=160)
         self.header()
         self.warning = label("", "warning", True, True)
@@ -284,6 +294,7 @@ class Window(Gtk.ApplicationWindow):
 
     def translation_changed(self, *_):
         self.update_privacy()
+        self.latest_translation = 0
         if self.session and self.state in ("recording","paused"):
             try:
                 if self.translation.get_active():
@@ -335,6 +346,7 @@ class Window(Gtk.ApplicationWindow):
         while self.content.get_first_child():
             self.content.remove(self.content.get_first_child())
         self.lines.clear()
+        self.latest_translation = 0
         self.follow = True
         self.copy_btn.set_sensitive(False)
         self.stack.set_visible_child_name("empty")
@@ -407,7 +419,7 @@ class Window(Gtk.ApplicationWindow):
                     self.warn(str(exc))
                     self.stop()
                 if self.state=="recording":
-                    n = s.jobs.qsize()
+                    n = s.queued
                     self.status.set_text("Recording" if n<2 else f"Recording  ·  {n} clips queued")
         if s or any(self.levels):
             self.levels.append(s.level if s else 0)
@@ -434,20 +446,23 @@ class Window(Gtk.ApplicationWindow):
             self.sync()
         elif event == "original":
             at, text = payload
-            self.lines.append([at,text,""])
-            if len(self.lines)>1:
+            if self.lines:
                 self.content.append(Gtk.Separator())
             row = add(box(True,5), label(at, "stamp"), label(text, "original", wrap=True))
             row.get_last_child().set_selectable(True)
+            self.lines.append(CaptionRow(at, text, row))
             self.content.append(row)
             self.stack.set_visible_child_name("captions")
             self.copy_btn.set_sensitive(True)
             self.update_float()
         elif event == "translation":
-            self.lines[-1][2] = payload
-            l = label(payload,"translated",wrap=True)
-            l.set_selectable(True)
-            self.content.get_last_child().append(l)
+            number, text = payload
+            line = self.lines[number - 1]
+            line.translation = text
+            translated = label(text, "translated", wrap=True)
+            translated.set_selectable(True)
+            line.widget.append(translated)
+            self.latest_translation = max(self.latest_translation, number)
             self.update_float()
 
     def track_position(self, adj):
@@ -470,12 +485,21 @@ class Window(Gtk.ApplicationWindow):
 
     def update_float(self):
         if self.float:
-            self.original.set_text(self.lines[-1][1] if self.lines else self.empty_title.get_text())
-            self.translated.set_text(self.lines[-1][2] if self.lines else "")
-            self.translated.set_visible(bool(self.translated.get_text()))
+            original = self.lines[-1].original if self.lines else self.empty_title.get_text()
+            translated = self.lines[-1].translation if self.lines else ""
+            # A slower translation may arrive after the next original. Keep it
+            # readable with its own timestamp instead of pairing unrelated text.
+            if self.latest_translation and self.latest_translation < len(self.lines) and self.session:
+                previous = self.lines[self.latest_translation - 1]
+                original = f"[{self.lines[-1].at}] {original}"
+                translated = f"[{previous.at}] {previous.translation}"
+            self.original.set_text(original)
+            self.translated.set_text(translated)
+            self.translated.set_visible(bool(translated))
 
     def copy_text(self):
-        self.get_clipboard().set("\n\n".join(f"[{a}] {b}\n{c}".rstrip() for a,b,c in self.lines))
+        self.get_clipboard().set("\n\n".join(
+            f"[{line.at}] {line.original}\n{line.translation}".rstrip() for line in self.lines))
         self.copy_btn.set_child(icon("object-select"))
         GLib.timeout_add(1500, lambda: self.copy_btn.set_child(icon("edit-copy")))
 

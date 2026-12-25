@@ -4,6 +4,7 @@ import queue
 import threading
 import wave
 from array import array
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -71,6 +72,7 @@ class Session:
         self.target = None
         self.lock = threading.Lock()
         self.jobs = queue.Queue()
+        self.writes = queue.Queue()
         self.frames = self.start = self.voiced = self.trailing = self.number = 0
         self.level = 0
         self.error = None
@@ -85,6 +87,7 @@ class Session:
         self.audio = wave.open(str(self.wav), "wb")
         self.audio.setparams((1, 2, RATE, 0, "NONE", ""))
         self.audio.writeframes(b"")
+        threading.Thread(target=self._write_captions, daemon=True).start()
         threading.Thread(target=self._process, daemon=True).start()
 
     def set_translation(self, provider=None, target=None):
@@ -156,8 +159,22 @@ class Session:
             length = self.frames - self.start
             if not self.voiced:
                 self.start = max(self.start, self.frames - 2*BLOCK)
-            elif length >= 7*RATE or (length >= 2*RATE and self.trailing >= 5*BLOCK):
-                self._cut()
+            else:
+                # Prefer short turns. When providers fall behind, collect more
+                # speech per request instead of producing a queue of tiny clips.
+                busy = self.queued >= 2
+                limit = (7 if busy else 3) * RATE
+                pause = (5 if busy else 3) * BLOCK
+                minimum = 4 * RATE if busy else 12 * BLOCK
+                # Near the limit, take even a brief gap to avoid splitting a word.
+                if length >= limit - 5 * BLOCK:
+                    pause = BLOCK
+                if length >= limit or (length >= minimum and self.trailing >= pause):
+                    self._cut()
+
+    @property
+    def queued(self):
+        return self.jobs.qsize() + (self.writes.qsize() if self.target else 0)
 
     def _cut(self):
         if self.voiced >= BLOCK:
@@ -167,23 +184,27 @@ class Session:
 
     def _process(self):
         try:
-            while (job := self.jobs.get()) is not None:
-                if self.cancel.is_set():
-                    break
-                try:
-                    self._caption(*job)
-                except Problem as exc:
-                    self.notify("warning", str(exc))
-                except Exception as exc:
-                    self.notify("warning", f"Caption error ({type(exc).__name__}). Check audio and settings.")
+            with ThreadPoolExecutor(max_workers=2) as translators:
+                while (job := self.jobs.get()) is not None:
+                    if self.cancel.is_set():
+                        break
+                    try:
+                        self._caption(*job, translators)
+                    except Problem as exc:
+                        self.notify("warning", str(exc))
+                    except Exception as exc:
+                        self.notify("warning", f"Caption error ({type(exc).__name__}). Check audio and settings.")
         finally:
-            self.notify("finished", self.path)
+            self.writes.put(None)
 
-    def _caption(self, start, end, mode):
+    def _audio(self, start, end):
         with wave.open(str(self.wav), "rb") as recording:
             recording.setpos(start)
             data = recording.readframes(end-start)
-        audio = wav_bytes(data.ljust(RATE*2, b"\0"))
+        return wav_bytes(data.ljust(RATE*2, b"\0"))
+
+    def _caption(self, start, end, mode, translators):
+        audio = self._audio(start, end)
         try:
             text, lang = self.speech.transcribe(audio, self.source)
         except LocalAudioRejected:
@@ -197,22 +218,49 @@ class Session:
         at = timestamp(start/RATE)
         self.number += 1
         self.notify("original", (at, text))
-        with self.txt.open("a", encoding="utf-8") as f:
-            f.write(f"[{at}] {text}\n")
-        translated = ""
-        if mode is not None and self.target is mode and not self.cancel.is_set():
-            provider, target = mode
-            if target != lang:
+        future = None
+        if mode is not None and mode is self.target and mode[1] != lang and not self.cancel.is_set():
+            future = translators.submit(self._translate, self.number, start, end, mode, text, lang)
+        self.writes.put((self.number, start, end, text, future))
+
+    def _translate(self, number, start, end, mode, text, lang):
+        provider, target = mode
+        # Only Whisper needs the audio. Never queue whole WAVs behind a slow service.
+        audio = self._audio(start, end) if getattr(provider, "translates_audio", True) else b""
+        if mode is not self.target or self.cancel.is_set():
+            return ""
+        value = provider.translate(audio, text, lang, target)
+        translated = " ".join(value.split())
+        if translated and mode is self.target and not self.cancel.is_set():
+            self.notify("translation", (number, translated))
+            return translated
+        return ""
+
+    def _write_captions(self):
+        # Publish translations immediately, but commit both files in speech order.
+        try:
+            while (caption := self.writes.get()) is not None:
                 try:
-                    value = provider.translate(audio, text, lang, target)
-                    if self.target is mode:
-                        translated = " ".join(value.split())
-                except Problem as exc:
-                    self.notify("warning", str(exc))
+                    self._write_caption(*caption)
+                except OSError:
+                    self.notify("warning", "Caption write failed. Check disk space and folder permissions.")
+        finally:
+            self.notify("finished", self.path)
+
+    def _write_caption(self, number, start, end, text, future):
+        with self.txt.open("a", encoding="utf-8") as f:
+            f.write(f"[{timestamp(start/RATE)}] {text}\n")
+        translated = ""
+        if future is not None:
+            try:
+                translated = future.result()
+            except Problem as exc:
+                self.notify("warning", str(exc))
+            except Exception as exc:
+                self.notify("warning", f"Translation error ({type(exc).__name__}). Check settings.")
         if translated:
-            self.notify("translation", translated)
             with self.txt.open("a", encoding="utf-8") as f:
                 f.write(f"  {translated}\n")
         with self.srt.open("a", encoding="utf-8") as f:
-            f.write(f"{self.number}\n{subtime(start)} --> {subtime(end)}\n{text}\n")
+            f.write(f"{number}\n{subtime(start)} --> {subtime(end)}\n{text}\n")
             f.write((translated + "\n" if translated else "") + "\n")

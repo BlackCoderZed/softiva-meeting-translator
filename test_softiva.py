@@ -69,9 +69,130 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(self.ai.translations, ["en"])
         self.assertEqual(self.session.txt.read_text().count("Buenos días."),3)
         self.assertEqual(self.session.srt.read_text().count("Good morning."),1)
-        self.assertIn("00:00:02,500 --> 00:00:05,000",self.session.srt.read_text())
+        self.assertIn("00:00:02,500 --> 00:00:04,800",self.session.srt.read_text())
         with wave.open(str(self.session.wav),"rb") as recording:
             self.assertEqual(recording.getnframes(),75*BLOCK)
+
+    def test_continuous_speech_starts_translation_at_three_seconds(self):
+        self.session.set_translation(self.ai, "en")
+        for _ in range(30):
+            self.session.feed(b"\x00\x07"*BLOCK)
+        self.assertTrue(self.translated.wait(3))
+        self.assertEqual(self.events[-1], ("translation", (1, "Good morning.")))
+
+    def test_short_pause_and_gap_near_clip_limit(self):
+        for speech, pause in [(9, 3), (25, 1)]:
+            for _ in range(speech):
+                self.session.feed(b"\x00\x07"*BLOCK)
+            for _ in range(pause):
+                self.session.feed(bytes(2*BLOCK))
+            self.assertEqual(self.session.start, self.session.frames)
+        self.session.stop()
+        self.assertTrue(self.done.wait(3))
+        self.assertIn("00:00:01,200 --> 00:00:03,800", self.session.srt.read_text())
+
+    def test_backlog_extends_clips_without_losing_audio(self):
+        hold = threading.Event()
+        started = threading.Event()
+
+        def transcribe(*_):
+            started.set()
+            hold.wait(5)
+            return "Hola", "es"
+
+        self.ai.transcribe = transcribe
+        try:
+            self.session.feed(b"\x00\x07" * (3 * RATE))
+            self.assertTrue(started.wait(3))
+            for _ in range(90):
+                self.session.feed(b"\x00\x07" * BLOCK)
+            self.assertEqual(self.session.start, 9 * RATE)
+            for _ in range(40):
+                self.session.feed(b"\x00\x07" * BLOCK)
+            self.assertEqual(self.session.start, 16 * RATE)
+        finally:
+            hold.set()
+        self.session.stop()
+        self.assertTrue(self.done.wait(3))
+        self.assertIn("00:00:09,000 --> 00:00:16,000", self.session.srt.read_text())
+
+    def test_slow_first_translation_does_not_block_next_caption(self):
+        hold = threading.Event()
+
+        def translate(audio, text, lang, target):
+            if text == "Uno":
+                hold.wait(5)
+                return "One"
+            return "Two"
+
+        words = iter(["Uno", "Dos"])
+        self.ai.transcribe = lambda *_: (next(words), "es")
+        self.ai.translate = translate
+        self.session.set_translation(self.ai, "en")
+        try:
+            self.talk()
+            self.talk()
+            self.session.stop()
+            self.assertTrue(self.translated.wait(3))
+            self.assertEqual(self.events[-1], ("translation", (2, "Two")))
+            self.assertFalse(self.done.is_set())
+        finally:
+            hold.set()
+        self.assertTrue(self.done.wait(3))
+        self.assertEqual(self.events[-2], ("translation", (1, "One")))
+        for path in (self.session.txt, self.session.srt):
+            saved = path.read_text().split()
+            self.assertLess(saved.index("Uno"), saved.index("One"))
+            self.assertLess(saved.index("One"), saved.index("Dos"))
+            self.assertLess(saved.index("Dos"), saved.index("Two"))
+
+    def test_switch_suppresses_inflight_and_pending_translations(self):
+        hold = threading.Event()
+        two_active = threading.Event()
+        originals = threading.Event()
+        calls = []
+
+        def translate(audio, text, lang, target):
+            calls.append(target)
+            if len(calls) == 2:
+                two_active.set()
+            hold.wait(5)
+            return "Stale"
+
+        def notify(event, payload):
+            self.notify(event, payload)
+            if event == "original" and self.session.number == 3:
+                originals.set()
+
+        self.session.notify = notify
+        self.ai.translate = translate
+        self.session.set_translation(self.ai, "en")
+        try:
+            for _ in range(3):
+                self.talk()
+                self.session.pause()
+            self.assertTrue(two_active.wait(3))
+            self.assertTrue(originals.wait(3))
+            self.session.set_translation()
+        finally:
+            hold.set()
+        self.session.stop()
+        self.assertTrue(self.done.wait(3))
+        self.assertEqual(calls, ["en", "en"])
+        self.assertFalse(self.translated.is_set())
+        self.assertNotIn("Stale", self.session.txt.read_text())
+        self.assertEqual(self.session.srt.read_text().count("Buenos días."), 3)
+
+    def test_translation_error_keeps_original_and_later_captions(self):
+        self.session.set_translation(self.ai, "en")
+        with patch.object(self.ai, "translate", side_effect=[Problem("Offline"), "Hi"]):
+            self.talk()
+            self.talk()
+            self.session.stop()
+            self.assertTrue(self.done.wait(3))
+        self.assertIn(("warning", "Offline"), self.events)
+        self.assertEqual(self.session.srt.read_text().count("Buenos días."), 2)
+        self.assertIn("Hi", self.session.srt.read_text())
 
     def test_disabling_suppresses_queued_translation(self):
         hold = threading.Event()
@@ -112,6 +233,20 @@ class CaptureTests(unittest.TestCase):
 
 
 class ProviderTests(unittest.TestCase):
+    def test_whisper_context_scales_with_clip_length(self):
+        contexts = []
+
+        def run(args, **kwargs):
+            contexts.append(int(args[args.index("-ac") + 1]))
+            output = args[args.index("-of") + 1].with_suffix(".json")
+            output.write_text(json.dumps({"result": {"language": "es"}, "transcription": []}))
+
+        with patch("providers.subprocess.run", side_effect=run):
+            provider = Provider(Profile.default("Whisper", "speech"))
+            for seconds in (1, 3, 7):
+                provider.transcribe(wav_bytes(bytes(seconds * RATE * 2)), "auto")
+        self.assertEqual(contexts, [192, 192, 384])
+
     def test_transport(self):
         def send(session, req, **kwargs):
             self.assertFalse(kwargs["allow_redirects"])
